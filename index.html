@@ -35,6 +35,7 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute
 .btn:disabled{opacity:.35}
 .btn.primary{background:var(--us);color:#1a1400}
 .btn.danger{background:transparent;color:var(--them);border:1px solid var(--them)}
+.btn.small{padding:10px 12px;font-size:14px;font-weight:600}
 .btn.ghost{background:transparent;border:1px solid var(--line);font-weight:600}
 .block{display:block;width:100%}
 .row{display:flex;gap:8px}
@@ -98,7 +99,7 @@ nav button b{display:block;font-size:20px;line-height:1.2}
 nav button.on{color:var(--us)}
 #envbar{position:sticky;top:0;z-index:15;background:#c2410c;color:#fff;font-weight:800;font-size:13px;letter-spacing:.05em;text-align:center;padding:6px 10px}
 #envbar[hidden]{display:none}
-#toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);background:var(--text);color:var(--bg);font-weight:700;padding:10px 16px;border-radius:999px;opacity:0;transition:.18s;pointer-events:none;z-index:9;white-space:nowrap}
+#toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);background:var(--text);color:var(--bg);font-weight:700;padding:10px 16px;border-radius:999px;opacity:0;transition:.18s;pointer-events:none;z-index:9;width:max-content;max-width:92vw;text-align:center}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 .note{font-size:13px;color:var(--mute);line-height:1.5}
 .gkrow{display:flex;align-items:center;gap:10px;margin-bottom:10px}
@@ -809,7 +810,11 @@ function viewData() {
         <button class="btn primary" onclick="sendData('team')">Send this team</button>
         <button class="btn" onclick="sendData('all')">Send everything</button>
       </div>
-      <div style="height:8px"></div>
+      <div class="row" style="margin-top:0">
+        <button class="btn small" onclick="sendData('team', true)">Save team file</button>
+        <button class="btn small" onclick="sendData('all', true)">Save everything file</button>
+      </div>
+      <div class="note" style="margin:0 0 8px">The Save buttons put the file in <b>Downloads</b> without opening the share menu. Send it from there with your Files app.</div>
       <button class="btn block" onclick="document.getElementById('merge').click()">Import &amp; merge…</button>
       <input type="file" id="merge" accept=".json,.txt,application/json,text/plain" style="display:none" onchange="importMerge(this)">
       <div class="note" style="margin-top:8px"><b>Send</b> opens your share menu: pick Quick Share, Drive or email to get the file to your other device.
@@ -890,21 +895,31 @@ function undo() {
 
 // ---------- share between devices ----------
 // Send: hands a data file to Android's share menu (Quick Share, Drive, email…). Falls back to a download.
-async function sendData(scope) {
+async function sendData(scope, saveOnly = false) {
   const payload = scope === 'team'
     ? { seasons: [{ id: S().id, name: S().name, teams: [T()] }], active: { season: S().id, team: T().id } }
     : db;
   const text = JSON.stringify({ ...payload, app: 'shot-tracker', env: window.ST_ENV, exported: new Date().toISOString() });
   const base = `${IS_TEST ? 'TEST-' : ''}${scope === 'team' ? fileTag() : 'shot-tracker-all-teams'}-${today()}`;
-  // Some Android share targets only accept certain file types, so try .json first, then .txt.
-  const tries = [new File([text], base + '.json', { type: 'application/json' }), new File([text], base + '.txt', { type: 'text/plain' })];
-  for (const file of tries) {
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try { await navigator.share({ files: [file], title: 'Shot Tracker data' }); } catch (e) {}
-      return;
+  // Android's share menu accepts only some file types: try .txt (widely accepted) first, then .json.
+  // If sharing isn't offered or fails, save the file to Downloads instead, and always say what happened.
+  let failed = null;
+  if (!saveOnly && navigator.share && navigator.canShare) {
+    const tries = [new File([text], base + '.txt', { type: 'text/plain' }), new File([text], base + '.json', { type: 'application/json' })];
+    for (const file of tries) {
+      let ok = false;
+      try { ok = navigator.canShare({ files: [file] }); } catch (e) {}
+      if (!ok) continue;
+      try { await navigator.share({ files: [file] }); return; }
+      catch (e) {
+        if (e.name === 'AbortError') { toast('Share cancelled'); return; }
+        failed = e; break;   // the tap is used up after one failed try, so go straight to saving
+      }
     }
   }
-  download(base + '.json', text, 'application/json'); toast('File saved to Downloads');
+  download(base + '.txt', text, 'text/plain');
+  toast(failed ? `Share menu didn't open (${failed.name}). File saved to Downloads.`
+    : saveOnly ? 'File saved to Downloads' : 'Sharing files isn\'t available here. File saved to Downloads.');
 }
 
 // Merge: adds new seasons, teams, goalies and games from another device; for a game on both, keeps the newer copy.
