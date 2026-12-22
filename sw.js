@@ -1,5 +1,5 @@
 // Offline support. Bump VERSION whenever you publish a change.
-const VERSION = 'v13';
+const VERSION = 'v14';
 
 // The real app and the TEST copy live on the same web address (github.io), so they share
 // offline storage. Each copy names its storage after its own folder and only ever cleans up
