@@ -137,6 +137,7 @@ The **Season** tab shows the active team's season:
 - record (W-L-T), goals for and against, shots on net per game, save % and goals-against average, faceoff %,
 - a **game-by-game** table,
 - a **Goalies** table: games played, shots against, slot shots against, goals against, save % and GAA for each goalie,
+- a rink for each goalie showing **where the shots on them come from**, as shots · goals in each zone (shots include the goals),
 - a rink showing **where your shots come from**, with shooting % for each zone.
 
 Use the chips at the top (All, League, Tournament…) to filter by game type.
