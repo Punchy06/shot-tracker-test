@@ -65,6 +65,11 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute
 .seg button.on.us{background:var(--us);color:#1a1400}
 .seg button.on.them{background:var(--them);color:#fff}
 .rink{width:100%;display:block;touch-action:manipulation}
+.gkzones{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.gkzone{width:100%;max-width:620px;margin:0 auto}
+.gkzone h3{margin:0 0 8px;font-size:17px}
+.gkzone .note{margin-top:6px}
+.gkzone .rink .z{cursor:default}
 .rink .z{cursor:pointer;stroke:#ffffff;stroke-width:2}
 .rink .z.sel{stroke:#111;stroke-width:6;filter:brightness(1.08)}
 .rink text{pointer-events:none;font-family:inherit}
@@ -350,22 +355,37 @@ function goalieOptions(sel, blankLabel) {
 // Shots on net, goals and slot shots against, split by the goalie who was in net.
 function goalieSplit(g) {
   const m = {};
-  const get = id => m[id || ''] || (m[id || ''] = { sa: 0, ga: 0, slot: 0 });
+  const get = id => m[id || ''] || (m[id || ''] = { sa: 0, ga: 0, slot: 0, z: zeros() });
   if (g.base && g.base.them) { const o = get(g.baseGoalie); o.sa += g.base.them.sa; o.ga += g.base.them.ga; o.slot += g.base.them.slot; }
   for (const e of g.events) {
     if (e.side !== 'them' || (e.k !== 's' && e.k !== 'g')) continue;
-    const o = get(e.gk); o.sa++; if (e.k === 'g') o.ga++; if (e.z === 5) o.slot++;
+    const o = get(e.gk); o.sa++; if (e.k === 'g') o.ga++; if (e.z === 5) o.slot++; o.z[e.z - 1][KI[e.k]]++;
   }
   return m;
+}
+// Season picture for each goalie: shots faced (goals included, as in the goalie table) and goals, by zone.
+function goalieZones(rows) {
+  const faced = r => r.z.reduce((n, c) => n + c[0] + c[2], 0);
+  const list = rows.filter(r => faced(r));
+  if (!list.length) return '';
+  return `<h2>Where shots on our goalies come from</h2>
+    <div class="note" style="margin:-4px 0 10px">In each zone: <b>shots · goals</b>. Shots include the goals.</div>
+    <div class="gkzones">${list.map(r => {
+      const none = r.sa - faced(r); // imported totals have no zones
+      return `<div class="gkzone"><h3>${esc(r.name)}</h3>
+        ${rinkSVG(r.z, { cnt: c => (c[0] + c[2]) + ' · ' + c[2] })}
+        ${none > 0 ? `<div class="note">Not shown: ${none} imported shot${none === 1 ? '' : 's'} with no zone.</div>` : ''}</div>`;
+    }).join('')}</div>`;
 }
 function goalieRows(games) {
   const acc = {};
   for (const g of games) {
     const split = goalieSplit(g);
-    if (g.goalie && !split[g.goalie]) split[g.goalie] = { sa: 0, ga: 0, slot: 0 }; // started but faced no shots
+    if (g.goalie && !split[g.goalie]) split[g.goalie] = { sa: 0, ga: 0, slot: 0, z: zeros() }; // started but faced no shots
     for (const id in split) {
-      const s = acc[id] || (acc[id] = { gp: 0, sa: 0, ga: 0, slot: 0 });
+      const s = acc[id] || (acc[id] = { gp: 0, sa: 0, ga: 0, slot: 0, z: zeros() });
       s.gp++; s.sa += split[id].sa; s.ga += split[id].ga; s.slot += split[id].slot;
+      split[id].z.forEach((r, i) => r.forEach((v, j) => s.z[i][j] += v));
     }
   }
   return Object.entries(acc).map(([id, s]) => ({ id, name: id ? goalieName(id) : 'Not assigned', ...s, sv: s.sa ? (s.sa - s.ga) / s.sa : null }))
@@ -487,7 +507,7 @@ function rinkInner(zc, opts = {}) {
   for (const n of [1, 2, 3, 4, 5]) {
     const [x, y] = ZNUM[n], [cx, cy] = ZCNT[n], c = zc[n - 1];
     s += `<text x="${x}" y="${y}" text-anchor="middle" font-size="30" font-weight="800" fill="${ZINK[n]}" opacity=".85">${n}</text>`;
-    s += `<text x="${cx}" y="${cy}" text-anchor="middle" font-size="${opts.big ? 18 : 13}" font-weight="800" fill="#1d2330">${c[0]} · ${c[1]} · ${c[2]}</text>`;
+    s += `<text x="${cx}" y="${cy}" text-anchor="middle" font-size="${opts.big ? 18 : 13}" font-weight="800" fill="#1d2330">${opts.cnt ? opts.cnt(c) : `${c[0]} · ${c[1]} · ${c[2]}`}</text>`;
   }
   return s;
 }
@@ -778,7 +798,7 @@ function viewSeason() {
       return `<div class="card scroll"><table>
         <tr><th>Goalie</th><th>GP</th><th>Shots</th><th>Slot</th><th>GA</th><th>Sv %</th><th>GAA</th></tr>
         ${gr.map(r => `<tr><td>${esc(r.name)}</td><td>${r.gp}</td><td>${r.sa}</td><td>${r.slot}</td><td>${r.ga}</td><td>${pct(r.sv)}</td><td>${r.gp ? (r.ga / r.gp).toFixed(2) : '—'}</td></tr>`).join('')}
-      </table><div class="note" style="margin-top:8px">GP counts every game a goalie started or faced a shot in, so GAA for a goalie who played part of a game is per game, not per 60 minutes.</div></div>`;
+      </table><div class="note" style="margin-top:8px">GP counts every game a goalie started or faced a shot in, so GAA for a goalie who played part of a game is per game, not per 60 minutes.</div></div>${goalieZones(gr)}`;
     })()}
     <h2>Where our shots come from</h2>
     <div class="rink-season">${rinkSVG(Tot.z)}</div>
