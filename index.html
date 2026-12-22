@@ -65,6 +65,12 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute
 .seg button.on.us{background:var(--us);color:#1a1400}
 .seg button.on.them{background:var(--them);color:#fff}
 .rink{width:100%;display:block;touch-action:manipulation}
+.edscore{display:block;margin:6px auto 0;padding:8px 10px;border:1px solid currentColor;border-radius:8px;background:none;color:inherit;font:inherit;font-size:13px;white-space:nowrap}
+.edited{font-size:12px;margin-top:4px}
+.stepper{display:flex;align-items:center;gap:10px;margin-top:14px}
+.stepper .nm{flex:1;min-width:0;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stepper .btn{flex:none;width:52px;height:52px;padding:0;font-size:24px}
+.stepper b{width:44px;text-align:center;font-size:28px}
 .gkzones{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
 .gkzone{width:100%;max-width:620px;margin:0 auto}
 .gkzone h3{margin:0 0 8px;font-size:17px}
@@ -264,8 +270,14 @@ function tally(g) {
   };
   const us = sum(z.us), them = sum(z.them, b.them);
   const hasThem = !!b.them || g.events.some(e => e.side === 'them');
+  // Score = goals tapped, plus any correction made with "Edit score" (g.adj). Shot stats never use the correction.
+  const adj = g.adj || { us: 0, them: 0 };
+  const score = {
+    us: Math.max(0, us.g + adj.us), them: Math.max(0, them.g + adj.them),
+    known: hasThem || !!g.adj, edited: !!(adj.us || adj.them),
+  };
   return {
-    z, us, them, hasThem, fw, fl,
+    z, us, them, hasThem, fw, fl, score,
     foPct: fw + fl ? fw / (fw + fl) : null,
     svPct: them.sog ? (them.sog - them.g) / them.sog : null,
   };
@@ -440,8 +452,33 @@ async function setGoalie(sel) {
 }
 
 function result(t) {
-  if (!t.hasThem) return '';
-  return t.us.g > t.them.g ? 'W' : t.us.g < t.them.g ? 'L' : 'T';
+  if (!t.score.known) return '';
+  return t.score.us > t.score.them ? 'W' : t.score.us < t.score.them ? 'L' : 'T';
+}
+// Correct the score by hand. Saved as a difference from the tapped goals, so goals tapped later still count.
+function editScore() {
+  const g = getGame(ui.gameId), t = tally(g), v = { us: t.score.us, them: t.score.them };
+  const wrap = document.createElement('div');
+  wrap.className = 'modal';
+  const line = (k, name) => `<div class="stepper"><span class="nm">${esc(short(name, 16))}</span>
+    <button class="btn" data-k="${k}" data-d="-1" aria-label="${esc(name)} minus one">−</button><b data-v="${k}">${v[k]}</b>
+    <button class="btn" data-k="${k}" data-d="1" aria-label="${esc(name)} plus one">+</button></div>`;
+  wrap.innerHTML = `<div class="box" role="dialog" aria-modal="true"><div class="mt">Edit score</div>
+    <div class="note">Changes the score and the result only. Shots, save % and shooting % still use the goals you tapped (${t.us.g}–${t.them.g}).</div>
+    ${line('us', teamName())}${line('them', g.opponent)}
+    ${g.adj ? '<button class="btn ghost block" data-r="clear" style="margin-top:14px">Go back to tapped goals</button>' : ''}
+    <div class="row" style="margin-top:16px"><button class="btn" data-r="0">Cancel</button><button class="btn primary" data-r="1">Save score</button></div></div>`;
+  wrap.addEventListener('click', e => {
+    const d = e.target.dataset || {};
+    if (d.k) { v[d.k] = Math.min(99, Math.max(0, v[d.k] + Number(d.d))); wrap.querySelector(`[data-v="${d.k}"]`).textContent = v[d.k]; return; }
+    if (e.target === wrap || d.r === '0') { wrap.remove(); return; }
+    if (d.r === 'clear') delete g.adj;
+    else if (d.r === '1') g.adj = { us: v.us - t.us.g, them: v.them - t.them.g };
+    else return;
+    wrap.remove(); touch(g); save(); render();
+    toast(d.r === 'clear' ? 'Using tapped goals' : `Score set to ${v.us}–${v.them}`);
+  });
+  document.body.appendChild(wrap);
 }
 function sortedGames() {
   return [...T().games].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.created - a.created));
@@ -524,7 +561,7 @@ function reportSVG(g) {
   // header
   s += txt(40, 78, 'vs ' + esc(g.opponent), 58, { w: 800 });
   s += txt(40, 124, esc([g.date || 'No date', g.type].filter(Boolean).join(' · ')), 30, { c: '#6b7480' });
-  s += txt(W - 40, 92, `${t.us.g}–${t.hasThem ? t.them.g : '?'}`, 76, { w: 900, a: 'end' });
+  s += txt(W - 40, 92, `${t.score.us}–${t.score.known ? t.score.them : '?'}`, 76, { w: 900, a: 'end' });
   if (r) s += txt(W - 40, 130, { W: 'WIN', L: 'LOSS', T: 'TIE' }[r], 28, { w: 800, a: 'end', c: RC[r] });
   s += `<line x1="40" y1="160" x2="${W - 40}" y2="160" stroke="#e3e6ea" stroke-width="2"/>`;
   // rinks
@@ -544,7 +581,7 @@ function reportSVG(g) {
   for (const [lab, k] of rows) {
     y += 54;
     s += `<line x1="40" y1="${y - 38}" x2="${W - 40}" y2="${y - 38}" stroke="#eef0f3" stroke-width="2"/>`;
-    s += txt(60, y, lab, 30, { w: k === 'g' || k === 'sog' ? 700 : 400 });
+    s += txt(60, y, k === 'g' && t.score.edited ? 'Goals recorded with a zone' : lab, 30, { w: k === 'g' || k === 'sog' ? 700 : 400 });
     s += txt(cU, y, t.us[k], 32, { w: 700, a: 'end' });
     s += txt(cT, y, t.hasThem ? (k === 'a' && g.base && g.base.them && !g.events.some(e => e.side === 'them') ? '—' : t.them[k]) : '—', 32, { w: 700, a: 'end' });
   }
@@ -583,8 +620,9 @@ function reportSVG(g) {
         if (isGoals) s += `<rect x="40" y="${y - 30}" width="8" height="38" rx="2" fill="${col}"/>`;
         s += txt(60, y, label, 30, { w: isGoals ? 800 : 400, c: isGoals ? '#1b2029' : '#4a525e' });
         [1, 2, 3, 4].forEach((n, j) => { s += txt(cols[j], y, val(n, side, k), 32, { w: isGoals ? 800 : 400, a: 'end', c: isGoals ? '#1b2029' : '#4a525e' }); });
-        s += txt(cols[4], y, fin(side, k), 34, { w: 900, a: 'end' });
+        s += txt(cols[4], y, isGoals && t.score.edited ? t.score[side] : fin(side, k), 34, { w: 900, a: 'end' });
       });
+      if (t.score.edited) { y += 40; s += txt(60, y, 'Final score was corrected by hand, so the periods may not add up to it.', 22, { c: '#6b7480' }); }
       y += 40;
       s += txt(60, y, 'Rows show goals; "shots" rows show shots on net (shots + goals).' + (g.base ? ' Imported spreadsheet totals are not included.' : ''), 22, { c: '#6b7480' });
     }
@@ -672,7 +710,7 @@ function viewGames() {
       <div><div class="opp">vs ${esc(g.opponent)}</div>
         <div class="meta">${esc(g.date || 'No date')}${g.type ? ' · ' + esc(g.type) : ''}${g.base ? ' · imported' : ''}</div>
         <div class="meta">On net ${t.us.sog}${t.hasThem ? '–' + t.them.sog : ''}${t.fw + t.fl ? ' · FO ' + pct(t.foPct) : ''}</div></div>
-      <div class="res ${r}">${r ? r + ' ' : ''}${t.us.g}${t.hasThem ? '–' + t.them.g : ''}</div></div>`;
+      <div class="res ${r}">${r ? r + ' ' : ''}${t.score.us}${t.score.known ? '–' + t.score.them : ''}</div></div>`;
   }
   return h + '</div></div>';
 }
@@ -713,9 +751,10 @@ function viewLive() {
     <div class="chips">${periods}</div>
     <div class="live">
     <div class="score">
-      <div><div class="lab">${esc(short(teamName(), 14))}</div><div class="n" style="color:var(--us)">${t.us.g}</div><div class="sub">On net ${t.us.sog}</div></div>
-      <div class="mid">${g.date ? esc(g.date) : ''}<br>${t.fw + t.fl ? 'FO ' + t.fw + '–' + t.fl : ''}</div>
-      <div class="r"><div class="lab">${esc(short(g.opponent, 14))}</div><div class="n" style="color:var(--them)">${t.them.g}</div><div class="sub">On net ${t.them.sog}</div></div>
+      <div><div class="lab">${esc(short(teamName(), 14))}</div><div class="n" style="color:var(--us)">${t.score.us}</div><div class="sub">On net ${t.us.sog}</div></div>
+      <div class="mid">${g.date ? esc(g.date) : ''}<br>${t.fw + t.fl ? 'FO ' + t.fw + '–' + t.fl : ''}
+        <button class="edscore" onclick="editScore()">✎ Edit score</button>${t.score.edited ? `<div class="edited">Tapped ${t.us.g}–${t.them.g}</div>` : ''}</div>
+      <div class="r"><div class="lab">${esc(short(g.opponent, 14))}</div><div class="n" style="color:var(--them)">${t.score.them}</div><div class="sub">On net ${t.them.sog}</div></div>
     </div>
     <div class="gkrow"><span>Our goalie in net</span>
       <select onchange="setGoalie(this)" aria-label="Our goalie in net">${goalieOptions(g.goalie, 'Not set')}<option value="__add">+ Add goalie…</option></select></div>
@@ -762,16 +801,18 @@ function viewSeason() {
   if (present.length) h += `<div class="chips" style="margin-bottom:12px">${chips}</div>`;
   if (!gs.length) return h + `<div class="empty">No games to show yet.</div></div>`;
 
-  const Tot = { us: { s: 0, a: 0, g: 0, sog: 0, slot: 0, taken: 0 }, them: { sog: 0, slot: 0, g: 0 }, fw: 0, fl: 0, gpThem: 0, w: 0, l: 0, ti: 0, z: zeros() };
+  const Tot = { us: { s: 0, a: 0, g: 0, sog: 0, slot: 0, taken: 0 }, them: { sog: 0, slot: 0, g: 0 }, gf: 0, ga: 0, edited: false, fw: 0, fl: 0, gpThem: 0, w: 0, l: 0, ti: 0, z: zeros() };
   let rows = '';
   for (const g of gs) {
     const t = tally(g), r = result(t);
     for (const k in Tot.us) Tot.us[k] += t.us[k];
     if (t.hasThem) { Tot.gpThem++; Tot.them.sog += t.them.sog; Tot.them.slot += t.them.slot; Tot.them.g += t.them.g; }
+    Tot.gf += t.score.us; if (t.score.known) Tot.ga += t.score.them;
+    if (t.score.edited) Tot.edited = true;
     Tot.fw += t.fw; Tot.fl += t.fl;
     if (r === 'W') Tot.w++; else if (r === 'L') Tot.l++; else if (r === 'T') Tot.ti++;
     t.z.us.forEach((row, i) => row.forEach((v, j) => Tot.z[i][j] += v));
-    rows += `<tr onclick="go('live','${g.id}')"><td>${esc(g.opponent)}</td><td>${t.us.s}</td><td>${t.us.slot}</td><td>${t.us.g}</td><td>${t.us.sog}</td>
+    rows += `<tr onclick="go('live','${g.id}')"><td>${esc(g.opponent)}</td><td style="white-space:nowrap">${t.score.us}${t.score.known ? '–' + t.score.them : ''}${t.score.edited ? '*' : ''}</td><td>${t.us.s}</td><td>${t.us.slot}</td><td>${t.us.g}</td><td>${t.us.sog}</td>
       <td>${t.hasThem ? t.them.sog : '—'}</td><td>${t.hasThem ? t.them.slot : '—'}</td><td>${t.hasThem ? t.them.g : '—'}</td>
       <td>${pct(t.svPct)}</td><td>${pct(t.foPct)}</td></tr>`;
   }
@@ -781,16 +822,16 @@ function viewSeason() {
   h += `<div class="tiles">
     <div class="tile"><div class="v">${gs.length}</div><div class="k">Games</div></div>
     <div class="tile"><div class="v">${Tot.w}-${Tot.l}-${Tot.ti}</div><div class="k">W-L-T</div></div>
-    <div class="tile"><div class="v">${Tot.us.g}–${Tot.them.g}</div><div class="k">Goals for–against</div></div>
+    <div class="tile"><div class="v">${Tot.gf}–${Tot.ga}</div><div class="k">Goals for–against</div></div>
     <div class="tile"><div class="v">${(Tot.us.sog / gs.length).toFixed(1)}</div><div class="k">Our shots on net / game</div></div>
     <div class="tile"><div class="v">${pct(sv)}</div><div class="k">Save % · GAA ${gaa}</div></div>
     <div class="tile"><div class="v">${pct(fo)}</div><div class="k">Faceoffs won</div></div></div>
     <h2>Game by game</h2>
     <div class="card scroll"><table>
-      <tr><th>Opponent</th><th>Shots</th><th>Slot</th><th>G</th><th>On net</th><th>Against</th><th>Slot A</th><th>GA</th><th>Sv %</th><th>FO %</th></tr>
+      <tr><th>Opponent</th><th>Score</th><th>Shots</th><th>Slot</th><th>G</th><th>On net</th><th>Against</th><th>Slot A</th><th>GA</th><th>Sv %</th><th>FO %</th></tr>
       ${rows}
-      <tr class="tot"><td>Total</td><td>${Tot.us.s}</td><td>${Tot.us.slot}</td><td>${Tot.us.g}</td><td>${Tot.us.sog}</td><td>${Tot.them.sog}</td><td>${Tot.them.slot}</td><td>${Tot.them.g}</td><td>${pct(sv)}</td><td>${pct(fo)}</td></tr>
-    </table></div>
+      <tr class="tot"><td>Total</td><td style="white-space:nowrap">${Tot.gf}–${Tot.ga}</td><td>${Tot.us.s}</td><td>${Tot.us.slot}</td><td>${Tot.us.g}</td><td>${Tot.us.sog}</td><td>${Tot.them.sog}</td><td>${Tot.them.slot}</td><td>${Tot.them.g}</td><td>${pct(sv)}</td><td>${pct(fo)}</td></tr>
+    </table>${Tot.edited ? '<div class="note" style="margin-top:8px">* Score corrected by hand. G, GA and Sv % use the goals you tapped.</div>' : ''}</div>
     <h2>Goalies</h2>
     ${(() => {
       const gr = goalieRows(gs);
@@ -1025,6 +1066,7 @@ function exportSummary() {
   const head = ['Date', 'Opponent', 'Type', 'Shots', 'Attempts', 'Goals', 'Shots on Net', 'Shots Taken', 'Slot Shots',
     'Shots Against', 'Slot Shots Against', 'Goals Against', 'Save %', 'Goalie(s)', 'FO Won', 'FO Lost', 'FO %'];
   for (let i = 1; i <= 5; i++) head.push(`Z${i} Shots`, `Z${i} Attempts`, `Z${i} Goals`);
+  head.push('Final Score Us', 'Final Score Them', 'Score Edited');
   const rows = [head];
   for (const g of sortedGames().reverse()) {
     const t = tally(g);
@@ -1033,6 +1075,7 @@ function exportSummary() {
       Object.keys(goalieSplit(g)).concat(g.goalie || []).filter((v, i, a) => v && a.indexOf(v) === i).map(goalieName).join(' / '),
       t.fw, t.fl, fmtPct(t.foPct)];
     t.z.us.forEach(z => r.push(...z));
+    r.push(t.score.us, t.score.known ? t.score.them : '', t.score.edited ? 'Yes' : '');
     rows.push(r);
   }
   download(`${fileTag()}-summary-${today()}.csv`, csv(rows), 'text/csv');
