@@ -69,6 +69,7 @@ Open the address in Chrome or Edge. You can use it in the browser, or install it
 |---|---|
 | **P1 · P2 · P3 · OT** | The current period. Every tap is saved with the period that's selected. |
 | **Scoreboard** | Goals and shots on net for both teams, plus faceoffs. |
+| **✎ Edit score** | Corrects the score by hand. See [Fixing the score](#fixing-the-score). |
 | **Our goalie in net** | Who is in goal. Change it mid-game and later shots against go to the new goalie. |
 | **Our shots / Their shots** | Which team you're recording for. |
 | **Rink** | Five zones. Each zone shows **shots · attempts · goals**. |
@@ -83,6 +84,15 @@ Open the address in Chrome or Edge. You can use it in the browser, or install it
 3. Tap **Shot**, **Attempt** or **Goal**.
 
 The phone vibrates briefly to confirm the tap, and a short message shows what was saved. Tapped the wrong thing? Hit **Undo**.
+
+### Fixing the score
+
+Missed a goal, or need the official score? Tap **✎ Edit score** on the scoreboard, use **−** and **+**, then **Save score**.
+
+- It changes the score and the result (win, loss or tie) everywhere: Games, the game report, and the season record.
+- It doesn't change shots, goals by zone, save %, GAA or shooting %. Those only use the goals you tapped.
+- Goals you tap afterwards still add to the corrected score.
+- **Go back to tapped goals** removes the correction.
 
 **What the words mean**
 
